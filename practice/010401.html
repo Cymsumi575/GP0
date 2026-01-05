@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 智能助手 - 阿里云百炼版</title>
+    <style>
+        /* 基础布局 */
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body, html { height: 100%; font-family: sans-serif; background-color: #f5f5f5; }
+
+        /* 主容器 */
+        .app {
+            display: flex; 
+            flex-direction: column; 
+            height: 100%;
+            max-width: 600px; 
+            margin: 0 auto; 
+            background-color: #ededed;
+            border-left: 1px solid #dcdcdc; 
+            border-right: 1px solid #dcdcdc
+        }
+
+        /* 顶部标题栏 */
+        .header {
+            height: 50px; 
+            background: #ededed; 
+            border-bottom: 1px solid #dcdcdc;
+            display: flex; 
+            align-items: center; 
+            justify-content: center;
+            font-size: 16px; 
+            font-weight: 600; 
+            color: #111; 
+            z-index: 10;
+        }
+
+        /* 消息显示区 */
+        .chat-box {
+            flex: 1; 
+            padding: 15px; 
+            overflow-y: auto;
+            display: flex; 
+            flex-direction: column; 
+            gap: 12px;
+        }
+
+        /* 消息行与气泡 */
+        .msg-row { 
+            display: flex; 
+            align-items: flex-start; 
+            margin-bottom: 5px; 
+        }
+        
+        /* 右侧 (自己) */
+        .msg-row.right { justify-content: flex-end; }
+        .bubble.right { background-color: #95ec69; }
+        
+        /* 左侧 (AI) */
+        .msg-row.left { justify-content: flex-start; }
+        .bubble.left { background-color: #fff; }
+
+        /* 气泡与头像通用样式 */
+        .bubble {
+            padding: 9px 13px; 
+            border-radius: 4px; 
+            font-size: 15px;
+            max-width: 70%; 
+            word-wrap: break-word; 
+            line-height: 1.5;
+            position: relative; 
+            box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+            white-space: pre-wrap; /* 保留换行格式 */
+        }
+        
+        /* 头像 */
+        .avatar {
+            width: 38px; 
+            height: 38px; 
+            border-radius: 4px; 
+            flex-shrink: 0;
+            background-size: cover; 
+            background-position: center; 
+            background-repeat: no-repeat;
+        }
+        
+        /* 头像间距调整 */
+        .msg-row.right .avatar { margin-left: 10px; }
+        .msg-row.left .avatar { margin-right: 10px; }
+
+        /* 底部输入区 */
+        .input-area {
+            background: #f7f7f7; 
+            border-top: 1px solid #dcdcdc;
+            padding: 10px; 
+            display: flex; 
+            align-items: center; 
+            gap: 10px;
+        }
+        
+        /* 输入框 */
+        .input-area input {
+            flex: 1; 
+            height: 36px; 
+            border: none; 
+            border-radius: 4px;
+            padding: 0 10px; 
+            font-size: 15px; 
+            background: #fff; 
+            outline: none;
+        }
+        
+        /* 发送按钮 */
+        .btn-send {
+            background: #e9e9e9; 
+            color: #07c160; 
+            border: none;
+            padding: 7px 14px; 
+            border-radius: 4px; 
+            font-size: 14px;
+            cursor: pointer; 
+            font-weight: bold; 
+            transition: all 0.2s;
+        }
+
+        .btn-send:hover { background: #dcdcdc; }
+        .btn-send.active { background: #07c160; color: #fff; }
+        .btn-send:disabled { background: #f0f0f0; color: #ccc; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+
+<div class="app">
+    <div class="header" id="mesNumTital">聊天(0-0)</div>
+    <!-- 消息列表 -->
+    <div class="chat-box" id="chatList"></div>
+    <!-- 输入栏 -->
+    <div class="input-area">
+        <input type="text" id="msgInput" placeholder="请输入内容..." autocomplete="off">
+        <button class="btn-send" id="sendBtn">发送</button>
+    </div>
+</div>
+
+<script>
+    const API_KEY = 'sk-32f767fcbb91436e8141a70fa3dafad6'; // 填入你的阿里云 DashScope API-KEY
+    const chatList = document.getElementById('chatList');
+    const input = document.getElementById('msgInput');
+    const btn = document.getElementById('sendBtn');
+    const mesNumTital = document.getElementById('mesNumTital');
+
+    let mesNum = 0;
+    let eleNum = 0;
+    let isThinking = false; // 防止重复提交
+
+    // 配置头像路径
+    const USER_AVATAR = 'img/lyf.jpg';
+    const AI_AVATAR = 'https://picsum.photos/id/64/38/38';
+
+    // 记录对话历史
+    let historyMessages = [
+        { role: "system", content: "你是一个乐于助人的AI助手。" }
+    ];
+
+    // 发送消息核心逻辑
+    async function sendUserMsg() {
+        const text = input.value.trim();
+        if (!text || isThinking) return;
+
+        // 1. UI 状态更新
+        isThinking = true;
+        btn.disabled = true;
+        btn.textContent = '...';
+        
+        // 2. 渲染用户消息
+        appendMessage(text, 'right');
+        input.value = '';
+        updateBtnState();
+        updateStats(text.length);
+
+        // 3. 将用户消息加入历史
+        historyMessages.push({ role: "user", content: text });
+
+        // 4. 创建 AI 气泡占位
+        const bubbleEl = appendMessage('', 'left');
+        let aiFullResponse = "";
+
+        try {
+            // 5. 调用阿里云百炼 API
+            const response = await fetch('https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${API_KEY}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    model: "qwen-turbo",
+                    messages: historyMessages,
+                    stream: true // 开启流式传输
+                })
+            });
+
+            if (!response.ok) {
+                const errText = await response.text();
+                throw new Error(`API Error: ${response.status} - ${errText}`);
+            }
+
+            // 6. 处理流式数据
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder("utf-8");
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                const chunk = decoder.decode(value, { stream: true });
+                const lines = chunk.split('\n');
+
+                for (const line of lines) {
+                    if (line.startsWith('data: ')) {
+                        const jsonStr = line.slice(6);
+                        if (jsonStr === '[DONE]') break;
+                        try {
+                            const data = JSON.parse(jsonStr);
+                            const content = data.choices[0]?.delta?.content || "";
+                            
+                            if (content) {
+                                aiFullResponse += content;
+                                bubbleEl.textContent = aiFullResponse;
+                                scrollToBottom();
+                            }
+                        } catch (e) {
+                            console.warn("解析流数据出错", e);
+                        }
+                    }
+                }
+            }
+
+            // 7. 结束处理
+            updateStats(aiFullResponse.length);
+            historyMessages.push({ role: "assistant", content: aiFullResponse });
+
+        } catch (error) {
+            bubbleEl.textContent = "请求失败，请检查 API Key 或网络设置。";
+            bubbleEl.style.color = "red";
+            console.error(error);
+        } finally {
+            isThinking = false;
+            btn.disabled = false;
+            btn.textContent = '发送';
+            input.focus();
+        }
+    }
+
+    // 添加消息到 DOM
+    function appendMessage(text, side) {
+        const row = document.createElement('div');
+        row.className = `msg-row ${side}`;
+
+        // 根据左右生成不同的头像 URL
+        const avatarUrl = side === 'right' ? USER_AVATAR : AI_AVATAR;
+        // 使用内联样式设置背景图
+        const avatarStyle = `background-image: url('${avatarUrl}')`;
+        
+        row.innerHTML = `
+            ${side === 'left' ? `<div class="avatar" style="${avatarStyle}"></div>` : ''}
+            <div class="bubble ${side}">${text}</div>
+            ${side === 'right' ? `<div class="avatar" style="${avatarStyle}"></div>` : ''}
+        `;
+        chatList.appendChild(row);
+        scrollToBottom();
+        return row.querySelector('.bubble'); // 返回气泡元素以便后续操作
+    }
+
+    // 更新统计
+    function updateStats(len) {
+        mesNum++;
+        eleNum += len;
+        mesNumTital.textContent = "聊天" + "(" + mesNum + "-" + eleNum + ")";
+    }
+
+    // 滚动到底部
+    function scrollToBottom() {
+        chatList.scrollTop = chatList.scrollHeight;
+    }
+
+    // 按钮状态更新
+    function updateBtnState() {
+        if (input.value.trim().length > 0) 
+            btn.classList.add('active');
+        else btn.classList.remove('active');
+    }
+
+    // 事件监听
+    btn.addEventListener('click', sendUserMsg);
+    input.addEventListener('keydown', (e) => { 
+        if (e.key === 'Enter') sendUserMsg(); 
+    });
+
+    input.addEventListener('input', updateBtnState);
+</script>
+
+</body>
+</html>
