@@ -132,7 +132,7 @@
     <div class="chat-box" id="chatList"></div>
     <!-- 输入栏 -->
     <div class="input-area">
-        <input type="text" id="msgInput" placeholder="" autocomplete="off">
+        <input type="text" id="msgInput" placeholder="请输入内容..." autocomplete="off">
         <button class="btn-send" id="sendBtn">发送</button>
     </div>
 </div>
@@ -144,13 +144,13 @@
     const AI_REPLY_TEXT = "已接到您的指令，欢迎对话。";
     
     // 配置头像路径
-    const USER_AVATAR = 'img/lyf.jpg';
-    const AI_AVATAR = 'img/wyz.jpg';
+    const USER_AVATAR = 'img/wyz.jpg';
+    const AI_AVATAR = 'img/lyf.jpg';
 
     // 发送消息 (用户)
     function sendUserMsg() {
         const text = input.value.trim();
-        if (!text) return; // 空内容不发送
+        if (!text) return;
 
         appendMessage(text, 'right');
         input.value = '';

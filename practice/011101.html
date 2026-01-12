@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI 智能助手 - 阿里云百炼版</title>
+    <title>AI 智能助手 - 加入整句TTS版</title>
     <style>
         /* 基础布局 */
         * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -18,7 +18,7 @@
             margin: 0 auto; 
             background-color: #ededed;
             border-left: 1px solid #dcdcdc; 
-            border-right: 1px solid #dcdcdc
+            border-right: 1px solid #dcdcdc;
         }
 
         /* 顶部标题栏 */
@@ -94,7 +94,7 @@
             border-top: 1px solid #dcdcdc;
             padding: 10px; 
             display: flex; 
-            align-items: center; 
+            align-items: center;  
             gap: 10px;
         }
         
@@ -141,8 +141,11 @@
     </div>
 </div>
 
+<script src="cosyvoice_api.js"></script>
+<script src="audio_player.js"></script>
+
 <script>
-    const API_KEY = 'sk-32f767fcbb91436e8141a70fa3dafad6'; // 填入你的阿里云 DashScope API-KEY
+    const API_KEY = 'sk-32f767fcbb91436e8141a70fa3dafad6';
     const chatList = document.getElementById('chatList');
     const input = document.getElementById('msgInput');
     const btn = document.getElementById('sendBtn');
@@ -152,9 +155,13 @@
     let eleNum = 0;
     let isThinking = false; // 防止重复提交
 
+    let player = new PCMAudioPlayer(22050);
+    let cosyvoice = null;
+
+
     // 配置头像路径
-    const USER_AVATAR = 'img/lyf.jpg';
-    const AI_AVATAR = 'https://picsum.photos/id/64/38/38';
+    const USER_AVATAR = 'img/wyz.jpg';
+    const AI_AVATAR = 'img/lyf.jpg';
 
     // 记录对话历史
     let historyMessages = [
@@ -199,12 +206,13 @@
                 })
             });
 
+            // 6. 报错警告
             if (!response.ok) {
                 const errText = await response.text();
                 throw new Error(`API Error: ${response.status} - ${errText}`);
             }
 
-            // 6. 处理流式数据
+            // 7. 处理流式数据
             const reader = response.body.getReader();
             const decoder = new TextDecoder("utf-8");
 
@@ -234,8 +242,10 @@
                     }
                 }
             }
+            player.connect()
+            player.stop()
+            await connectAndStreamAudio(API_KEY, aiFullResponse);
 
-            // 7. 结束处理
             updateStats(aiFullResponse.length);
             historyMessages.push({ role: "assistant", content: aiFullResponse });
 
@@ -256,9 +266,7 @@
         const row = document.createElement('div');
         row.className = `msg-row ${side}`;
 
-        // 根据左右生成不同的头像 URL
         const avatarUrl = side === 'right' ? USER_AVATAR : AI_AVATAR;
-        // 使用内联样式设置背景图
         const avatarStyle = `background-image: url('${avatarUrl}')`;
         
         row.innerHTML = `
@@ -268,14 +276,14 @@
         `;
         chatList.appendChild(row);
         scrollToBottom();
-        return row.querySelector('.bubble'); // 返回气泡元素以便后续操作
+        return row.querySelector('.bubble');
     }
 
     // 更新统计
     function updateStats(len) {
         mesNum++;
         eleNum += len;
-        mesNumTital.textContent = "聊天" + "(" + mesNum + "-" + eleNum + ")";
+        mesNumTital.textContent = "聊天(" + mesNum + "-" + eleNum + ")";
     }
 
     // 滚动到底部
@@ -290,12 +298,26 @@
         else btn.classList.remove('active');
     }
 
+    async function connectAndStreamAudio(apikey, text) {
+        btn.disabled = true;
+        cosyvoice = new Cosyvoice('wss://dashscope.aliyuncs.com/api-ws/v1/inference/?api_key='+apikey);
+        await cosyvoice.connect((pcmData) => {
+            player.pushPCM(pcmData);
+        });
+        console.log('cosyvoice connected');
+        console.log('cosyvoice send text', text);
+        cosyvoice.sendText(text);
+        await cosyvoice.stop();
+        console.log('cosyvoice stopped');
+        cosyvoice.close();
+        btn.disabled = false;
+    }
+
     // 事件监听
     btn.addEventListener('click', sendUserMsg);
     input.addEventListener('keydown', (e) => { 
         if (e.key === 'Enter') sendUserMsg(); 
     });
-
     input.addEventListener('input', updateBtnState);
 </script>
 
